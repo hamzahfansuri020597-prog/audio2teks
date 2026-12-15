@@ -45,6 +45,9 @@
   button:disabled{opacity:.4;cursor:not-allowed}
   #status{font-size:14px;color:var(--teks);margin-top:8px;white-space:pre-wrap}
   small{color:var(--redup)}
+  .key-row{display:flex;gap:6px;align-items:center}
+  .key-row input{margin:4px 0 8px;flex:1}
+  .key-row button{margin:0 0 4px;padding:10px 12px;flex:none}
   .rw-bar{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
   .rw-item{display:flex;align-items:center;gap:10px;padding:10px 6px;border-bottom:1px solid #e3ece9}
   .rw-item input{width:auto;margin:0;flex:none;transform:scale(1.3)}
@@ -68,7 +71,34 @@
 
 <div class="card">
   <label>Gemini API Key</label>
-  <input id="apikey" type="password" placeholder="Tempel API key (disimpan di browser ini saja)">
+
+  <div id="keySetup">
+    <div class="key-row">
+      <input id="apikey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tempel API key panjang (cukup sekali)">
+      <button type="button" class="grey" id="btnLihat" onclick="lihatKey()">👁 Lihat</button>
+      <button type="button" id="btnTempel" onclick="tempelKey()">📋 Tempel</button>
+    </div>
+    <small id="infoKey"></small><br>
+    <label>Buat PIN pendek pilihanmu (min. 4 karakter)</label>
+    <input id="pinBaru" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Contoh: 123456 atau sandi pendek">
+    <button type="button" onclick="kunciKey()">🔒 Simpan &amp; Kunci</button>
+    <small id="pesanSetup"></small>
+  </div>
+
+  <div id="keyBuka" style="display:none">
+    <label>Masukkan PIN</label>
+    <input id="pinMasuk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="PIN kamu">
+    <button type="button" onclick="bukaKey()">🔓 Buka</button>
+    <button type="button" class="danger" onclick="resetKey()">Lupa PIN / ganti key</button>
+    <div><small id="pesanBuka"></small></div>
+  </div>
+
+  <div id="keyAktif" style="display:none">
+    <div id="infoAktif" style="font-size:14px;margin:6px 0"></div>
+    <button type="button" class="grey" onclick="kunciLagi()">🔒 Kunci lagi</button>
+    <button type="button" class="danger" onclick="resetKey()">Ganti key</button>
+  </div>
+
   <label>Model</label>
   <input id="model" value="gemini-3.5-flash-lite">
   <small>Kalau model ini tidak tersedia, klik "Cek Model Tersedia" lalu ketik salah satu namanya di sini.</small>
@@ -249,8 +279,125 @@ function hapusTerpilih() {
 }
 // ===== AKHIR RIWAYAT =====
 
-$('apikey').value = localStorage.getItem('gem_key') || '';
 $('model').value = localStorage.getItem('gem_model') || 'gemini-3.5-flash-lite';
+
+// ===== KUNCI PIN =====
+let KEY = '';
+const K_ENC = 'a2t_key_enc';
+
+function ambilKey() { return KEY || $('apikey').value.trim(); }
+
+function b64(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))); }
+function dariB64(t) { return Uint8Array.from(atob(t), c => c.charCodeAt(0)); }
+
+async function turunkan(pin, salt) {
+  const mat = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' },
+    mat, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+async function enkripsi(teks, pin) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const k = await turunkan(pin, salt);
+  const c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(teks));
+  return JSON.stringify({ s: b64(salt), i: b64(iv), c: b64(c) });
+}
+
+async function dekripsi(paket, pin) {
+  const o = JSON.parse(paket);
+  const k = await turunkan(pin, dariB64(o.s));
+  const p = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: dariB64(o.i) }, k, dariB64(o.c));
+  return new TextDecoder().decode(p);
+}
+
+function tampilKey(mode) {
+  $('keySetup').style.display = mode === 'setup' ? '' : 'none';
+  $('keyBuka').style.display = mode === 'buka' ? '' : 'none';
+  $('keyAktif').style.display = mode === 'aktif' ? '' : 'none';
+  if (mode === 'aktif') $('infoAktif').textContent = '🔓 Key aktif (berakhiran ' + KEY.slice(-4) + ')';
+}
+
+async function kunciKey() {
+  const k = $('apikey').value.trim();
+  const pin = $('pinBaru').value;
+  if (!k) return alert('Tempel API key dulu.');
+  if (pin.length < 4) return alert('PIN minimal 4 karakter.');
+  if (!(window.crypto && crypto.subtle)) return alert('Browser ini tidak mendukung penguncian. Buka lewat alamat https.');
+  $('pesanSetup').textContent = '⏳ Mengunci...';
+  try {
+    localStorage.setItem(K_ENC, await enkripsi(k, pin));
+    localStorage.removeItem('gem_key');
+    KEY = k;
+    $('apikey').value = ''; $('pinBaru').value = ''; $('pesanSetup').textContent = '';
+    infoKey();
+    tampilKey('aktif');
+  } catch (e) {
+    $('pesanSetup').textContent = '❌ Gagal mengunci: ' + e.message;
+  }
+}
+
+async function bukaKey() {
+  const pin = $('pinMasuk').value;
+  if (!pin) return;
+  $('pesanBuka').textContent = '⏳ Membuka...';
+  try {
+    KEY = await dekripsi(localStorage.getItem(K_ENC), pin);
+    $('pinMasuk').value = ''; $('pesanBuka').textContent = '';
+    tampilKey('aktif');
+  } catch (e) {
+    await new Promise(r => setTimeout(r, 1500));
+    $('pesanBuka').textContent = '❌ PIN salah, coba lagi.';
+  }
+}
+
+function kunciLagi() { KEY = ''; tampilKey('buka'); }
+
+function resetKey() {
+  if (!confirm('Hapus key tersimpan dari perangkat ini? Kamu perlu menempel key panjang lagi.')) return;
+  localStorage.removeItem(K_ENC); localStorage.removeItem('gem_key');
+  KEY = ''; $('apikey').value = ''; $('pesanBuka').textContent = '';
+  infoKey(); tampilKey('setup');
+}
+
+function mulaiKey() {
+  if (localStorage.getItem(K_ENC)) return tampilKey('buka');
+  const lama = localStorage.getItem('gem_key');
+  if (lama) {
+    $('apikey').value = lama;
+    infoKey();
+    $('pesanSetup').textContent = 'Key lama ditemukan. Buat PIN lalu klik Simpan & Kunci agar tersimpan aman.';
+  }
+  tampilKey('setup');
+}
+$('pinMasuk').addEventListener('keydown', e => { if (e.key === 'Enter') bukaKey(); });
+// ===== AKHIR KUNCI PIN =====
+
+function lihatKey() {
+  const k = $('apikey');
+  const tampil = k.type === 'password';
+  k.type = tampil ? 'text' : 'password';
+  $('btnLihat').textContent = tampil ? '🙈 Sembunyi' : '👁 Lihat';
+}
+
+async function tempelKey() {
+  try {
+    const t = (await navigator.clipboard.readText()).trim();
+    if (!t) return alert('Clipboard kosong. Salin dulu key dari AI Studio.');
+    $('apikey').value = t;
+    infoKey();
+  } catch (e) {
+    alert('Tidak bisa membaca clipboard. Ketuk kolom key, tekan lama, lalu pilih Tempel.');
+  }
+}
+
+function infoKey() {
+  const v = $('apikey').value.trim();
+  $('infoKey').textContent = v ? ('Key terisi (' + v.length + ' karakter, berakhiran ' + v.slice(-4) + ')') : 'Key belum diisi';
+}
+$('apikey').addEventListener('input', infoKey);
+infoKey();
 
 function tebakMime(file) {
   if (file.type && file.type.startsWith('audio/')) return file.type === 'audio/mpeg3' ? 'audio/mp3' : file.type;
@@ -269,7 +416,7 @@ function keBase64(file) {
 }
 
 async function panggilSatu(model, parts) {
-  const key = $('apikey').value.trim();
+  const key = ambilKey();
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
   const resp = await fetch(url, {
     method: 'POST',
@@ -311,12 +458,11 @@ async function panggil(parts) {
 
 async function proses() {
   const file = $('file').files[0];
-  if (!$('apikey').value.trim()) return alert('Isi API key dulu.');
+  if (!ambilKey()) return alert('Isi API key atau buka kunci dengan PIN dulu.');
   if (!file) return alert('Pilih file audio dulu.');
   if (file.size > MAX_MB * 1024 * 1024) {
     return alert('File ' + (file.size/1048576).toFixed(1) + ' MB, terlalu besar (maks ~' + MAX_MB + ' MB).\nKompres ke mp3 mono 32 kbps atau potong jadi beberapa bagian.');
   }
-  localStorage.setItem('gem_key', $('apikey').value.trim());
   localStorage.setItem('gem_model', $('model').value.trim());
 
   $('btnProses').disabled = true;
@@ -360,7 +506,7 @@ async function proses() {
 }
 
 async function cekModel() {
-  const key = $('apikey').value.trim();
+  const key = ambilKey();
   if (!key) return alert('Isi API key dulu.');
   $('status').textContent = '⏳ Mengambil daftar model...';
   try {
@@ -404,6 +550,7 @@ function unduhSemua() {
     namaFile('lengkap'));
 }
 
+mulaiKey();
 renderRiwayat();
 if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }
 </script>

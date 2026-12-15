@@ -1,4 +1,4 @@
-const CACHE = 'audio2teks-v3';
+const CACHE = 'audio2teks-v5';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
