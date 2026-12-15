@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio ke Teks & Rangkuman</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a211e">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --malam:#0a211e; --zamrud:#103d36; --teal:#0f766e; --emas:#d4a64a; --emas-muda:#f0d9a0;
+    --teks:#1d2b28; --redup:#5d6f6b; --garis:#cfdcd8; --hijau:#2f7d4f; --abu:#4a5a57; --merah:#b3402f;
+  }
+  html{background:var(--malam)}
+  body{margin:0 auto;max-width:760px;padding:20px 16px 8px;min-height:100vh;display:flex;flex-direction:column;
+       font-family:'Segoe UI',Roboto,Arial,sans-serif;color:var(--teks);position:relative}
+  /* latar: gradasi malam + motif bintang segi delapan */
+  body::before{content:"";position:fixed;inset:0;z-index:-1;
+    background:
+      radial-gradient(circle at 15% 0%, rgba(212,166,74,.22), transparent 42%),
+      radial-gradient(circle at 100% 100%, rgba(15,118,110,.35), transparent 45%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%23d4a64a' stroke-opacity='0.16' stroke-width='1.2'%3E%3Crect x='20' y='20' width='40' height='40'/%3E%3Crect x='20' y='20' width='40' height='40' transform='rotate(45 40 40)'/%3E%3Ccircle cx='40' cy='40' r='7'/%3E%3C/g%3E%3C/svg%3E"),
+      linear-gradient(160deg,#0a211e 0%,#103d36 55%,#0a211e 100%);}
+  header{text-align:center;margin:8px 0 18px}
+  h1{font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:700;letter-spacing:.4px;
+     margin:0;color:var(--emas-muda);text-shadow:0 2px 10px rgba(0,0,0,.35)}
+  .sub{margin:6px 0 0;font-size:14px;color:#b9d3cc}
+  .orn{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px}
+  .orn::before,.orn::after{content:"";height:1px;width:70px;background:linear-gradient(90deg,transparent,var(--emas))}
+  .orn::after{transform:scaleX(-1)}
+  .orn i{width:9px;height:9px;background:var(--emas);transform:rotate(45deg);display:block}
+  main{flex:1}
+  .card{background:rgba(255,255,255,.95);border-radius:14px;padding:16px;margin-bottom:14px;
+        border:1px solid rgba(212,166,74,.35);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+  label{font-size:13px;font-weight:700;color:var(--zamrud)}
+  input,textarea,select{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--garis);border-radius:8px;
+        font-size:15px;margin:4px 0 8px;background:#fff;color:var(--teks);font-family:inherit}
+  input:focus,textarea:focus,select:focus{outline:2px solid var(--emas);outline-offset:1px;border-color:var(--emas)}
+  textarea{min-height:220px;background:#f6faf9}
+  button{padding:12px 16px;border:0;border-radius:9px;font-size:15px;cursor:pointer;margin:4px 4px 0 0;color:#fff;
+         background:var(--teal);font-family:inherit}
+  button:hover{filter:brightness(1.08)}
+  button.grey{background:var(--abu)} button.green{background:var(--hijau)} button.danger{background:var(--merah)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  #status{font-size:14px;color:var(--teks);margin-top:8px;white-space:pre-wrap}
+  small{color:var(--redup)}
+  .rw-bar{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+  .rw-item{display:flex;align-items:center;gap:10px;padding:10px 6px;border-bottom:1px solid #e3ece9}
+  .rw-item input{width:auto;margin:0;flex:none;transform:scale(1.3)}
+  .rw-info{flex:1;min-width:0}
+  .rw-judul{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rw-tgl{font-size:12px;color:var(--redup)}
+  .rw-item button{padding:8px 12px;font-size:13px;margin:0}
+  .rw-kosong{color:var(--redup);font-size:14px;padding:8px 0}
+  footer{text-align:center;padding:18px 0 calc(18px + env(safe-area-inset-bottom,0px));font-size:13px;color:#a9c4bc}
+  footer b{color:var(--emas-muda);font-family:Georgia,'Times New Roman',serif;font-weight:700;letter-spacing:.3px}
+  footer::before{content:"";display:block;width:46px;height:1px;background:var(--emas);margin:0 auto 12px;opacity:.7}
+</style>
+</head>
+<body>
+<header>
+  <h1>Audio ke Teks &amp; Rangkuman</h1>
+  <p class="sub">Ubah rekaman kajian menjadi catatan yang rapi</p>
+  <div class="orn"><i></i></div>
+</header>
+<main>
+
+<div class="card">
+  <label>Gemini API Key</label>
+  <input id="apikey" type="password" placeholder="Tempel API key (disimpan di browser ini saja)">
+  <label>Model</label>
+  <input id="model" value="gemini-3.5-flash-lite">
+  <small>Kalau model ini tidak tersedia, klik "Cek Model Tersedia" lalu ketik salah satu namanya di sini.</small>
+</div>
+
+<div class="card">
+  <label>Judul / Ustadz / Tema (opsional)</label>
+  <input id="judul" placeholder="Contoh: Kajian Subuh - Ust. ...">
+  <label>File audio (mp3, m4a, wav, ogg/opus, aac, flac)</label>
+  <input id="file" type="file" accept="audio/*,.opus,.m4a,.mp3,.wav,.ogg,.aac,.flac">
+  <label>Gaya rangkuman</label>
+  <select id="gaya">
+    <option value="poin">Poin-poin penting + pelajaran praktis</option>
+    <option value="singkat">Singkat (1-2 paragraf)</option>
+    <option value="detail">Detail per sub-tema</option>
+  </select>
+  <button id="btnProses" onclick="proses()">▶ Proses</button>
+  <button class="grey" onclick="cekModel()">🔍 Cek Model Tersedia</button>
+  <div id="status"></div>
+</div>
+
+<div class="card">
+  <label>Rangkuman</label>
+  <textarea id="rangkuman" placeholder="Hasil rangkuman..."></textarea>
+  <button class="green" onclick="salin('rangkuman')">📋 Salin</button>
+  <button onclick="unduh('rangkuman')">⬇ Unduh .txt</button>
+</div>
+
+<div class="card">
+  <label>Transkrip lengkap</label>
+  <textarea id="transkrip" placeholder="Hasil teks dari audio..."></textarea>
+  <button class="green" onclick="salin('transkrip')">📋 Salin</button>
+  <button onclick="unduh('transkrip')">⬇ Unduh .txt</button>
+  <button class="grey" onclick="unduhSemua()">⬇ Unduh Semua</button>
+</div>
+
+<div class="card">
+  <label>📚 Riwayat hasil (tersimpan di browser ini)</label>
+  <div class="rw-bar">
+    <button class="grey" onclick="pilihSemua()">☑ Pilih semua</button>
+    <button onclick="unduhTerpilih()">⬇ Unduh terpilih</button>
+    <button class="danger" onclick="hapusTerpilih()">🗑 Hapus terpilih</button>
+  </div>
+  <div id="riwayat"></div>
+</div>
+</main>
+
+<footer>Develop by <b>Hamzah Fansuri</b></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const MAX_MB = 18;
+
+// ===== RIWAYAT =====
+const KUNCI = 'a2t_riwayat';
+let riwayat = [];
+try { riwayat = JSON.parse(localStorage.getItem(KUNCI) || '[]'); } catch (e) { riwayat = []; }
+let idAktif = null;
+const dipilih = new Set();
+
+function simpanRiwayat() {
+  try { localStorage.setItem(KUNCI, JSON.stringify(riwayat)); return true; }
+  catch (e) { alert('Penyimpanan riwayat penuh. Hapus beberapa riwayat lama.'); return false; }
+}
+
+function tambahRiwayat(file) {
+  const r = {
+    id: Date.now(),
+    judul: $('judul').value.trim() || file.name.replace(/\.[^.]+$/, ''),
+    tanggal: new Date().toISOString(),
+    rangkuman: $('rangkuman').value,
+    transkrip: $('transkrip').value
+  };
+  riwayat.unshift(r);
+  idAktif = r.id;
+  simpanRiwayat();
+  renderRiwayat();
+}
+
+function perbaruiRiwayat() {
+  if (!idAktif) return;
+  const r = riwayat.find(x => x.id === idAktif);
+  if (!r) return;
+  r.rangkuman = $('rangkuman').value;
+  r.transkrip = $('transkrip').value;
+  if ($('judul').value.trim()) r.judul = $('judul').value.trim();
+  simpanRiwayat();
+  renderRiwayat();
+}
+
+function teksRiwayat(r) {
+  return 'JUDUL: ' + r.judul + '\nTANGGAL: ' + new Date(r.tanggal).toLocaleString('id-ID') +
+    '\n\n=== RANGKUMAN ===\n' + r.rangkuman + '\n\n=== TRANSKRIP ===\n' + r.transkrip;
+}
+
+function namaDari(judul, tgl) {
+  const j = (judul || 'kajian').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'kajian';
+  return j + '_' + new Date(tgl).toISOString().slice(0, 10) + '.txt';
+}
+
+function renderRiwayat() {
+  const box = $('riwayat');
+  box.textContent = '';
+  if (!riwayat.length) {
+    const k = document.createElement('div');
+    k.className = 'rw-kosong';
+    k.textContent = 'Belum ada riwayat. Hasil proses akan tersimpan di sini otomatis.';
+    box.appendChild(k);
+    return;
+  }
+  riwayat.forEach(r => {
+    const row = document.createElement('div');
+    row.className = 'rw-item';
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = dipilih.has(r.id);
+    cb.onchange = () => { cb.checked ? dipilih.add(r.id) : dipilih.delete(r.id); };
+
+    const info = document.createElement('div');
+    info.className = 'rw-info';
+    const j = document.createElement('div');
+    j.className = 'rw-judul';
+    j.textContent = r.judul;
+    const t = document.createElement('div');
+    t.className = 'rw-tgl';
+    t.textContent = new Date(r.tanggal).toLocaleString('id-ID');
+    info.appendChild(j); info.appendChild(t);
+
+    const bBuka = document.createElement('button');
+    bBuka.textContent = 'Buka';
+    bBuka.onclick = () => bukaRiwayat(r.id);
+
+    const bUnduh = document.createElement('button');
+    bUnduh.className = 'green';
+    bUnduh.textContent = '⬇';
+    bUnduh.title = 'Unduh .txt';
+    bUnduh.onclick = () => simpan(teksRiwayat(r), namaDari(r.judul, r.tanggal));
+
+    row.appendChild(cb); row.appendChild(info); row.appendChild(bBuka); row.appendChild(bUnduh);
+    box.appendChild(row);
+  });
+}
+
+function bukaRiwayat(id) {
+  const r = riwayat.find(x => x.id === id);
+  if (!r) return;
+  idAktif = r.id;
+  $('judul').value = r.judul;
+  $('rangkuman').value = r.rangkuman;
+  $('transkrip').value = r.transkrip;
+  $('status').textContent = '📂 Riwayat dibuka: ' + r.judul;
+  $('rangkuman').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function pilihSemua() {
+  if (dipilih.size === riwayat.length) dipilih.clear();
+  else riwayat.forEach(r => dipilih.add(r.id));
+  renderRiwayat();
+}
+
+function unduhTerpilih() {
+  const daftar = riwayat.filter(r => dipilih.has(r.id));
+  if (!daftar.length) return alert('Centang dulu riwayat yang mau diunduh.');
+  if (daftar.length === 1) return simpan(teksRiwayat(daftar[0]), namaDari(daftar[0].judul, daftar[0].tanggal));
+  const gabung = daftar.map(teksRiwayat).join('\n\n==============================\n\n');
+  simpan(gabung, 'riwayat_kajian_' + new Date().toISOString().slice(0, 10) + '.txt');
+}
+
+function hapusTerpilih() {
+  if (!dipilih.size) return alert('Centang dulu riwayat yang mau dihapus.');
+  if (!confirm('Hapus ' + dipilih.size + ' riwayat terpilih?')) return;
+  riwayat = riwayat.filter(r => !dipilih.has(r.id));
+  if (!riwayat.some(r => r.id === idAktif)) idAktif = null;
+  dipilih.clear();
+  simpanRiwayat();
+  renderRiwayat();
+}
+// ===== AKHIR RIWAYAT =====
+
+$('apikey').value = localStorage.getItem('gem_key') || '';
+$('model').value = localStorage.getItem('gem_model') || 'gemini-3.5-flash-lite';
+
+function tebakMime(file) {
+  if (file.type && file.type.startsWith('audio/')) return file.type === 'audio/mpeg3' ? 'audio/mp3' : file.type;
+  const e = file.name.split('.').pop().toLowerCase();
+  return ({mp3:'audio/mp3', m4a:'audio/aac', aac:'audio/aac', wav:'audio/wav',
+           ogg:'audio/ogg', opus:'audio/ogg', flac:'audio/flac'})[e] || 'audio/mp3';
+}
+
+function keBase64(file) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = () => rej(new Error('Gagal membaca file'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function panggilSatu(model, parts) {
+  const key = $('apikey').value.trim();
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({ contents: [{ parts }] })
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    const err = new Error((data.error && data.error.message) || ('HTTP ' + resp.status));
+    err.status = resp.status;
+    throw err;
+  }
+  const c = data.candidates && data.candidates[0];
+  if (!c || !c.content) throw new Error('Respons kosong / diblokir: ' + JSON.stringify(data.promptFeedback || data));
+  return c.content.parts.map(p => p.text || '').join('');
+}
+
+async function panggil(parts) {
+  const utama = $('model').value.trim();
+  const daftar = [utama, 'gemini-3.5-flash-lite', 'gemini-3.5-flash']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  let errTerakhir;
+  for (const m of daftar) {
+    for (let t = 1; t <= 3; t++) {
+      try {
+        return await panggilSatu(m, parts);
+      } catch (e) {
+        errTerakhir = e;
+        if (e.status === 404 || (e.status === 400 && /no longer available/i.test(e.message))) break;
+        const sementara = e.status === 503 || e.status === 429 || e.status === 500;
+        if (!sementara) throw e;
+        $('status').textContent = '⏳ Server sibuk (' + m + '), mencoba lagi ' + t + '/3...';
+        await new Promise(r => setTimeout(r, t * 3000));
+      }
+    }
+  }
+  throw errTerakhir;
+}
+
+async function proses() {
+  const file = $('file').files[0];
+  if (!$('apikey').value.trim()) return alert('Isi API key dulu.');
+  if (!file) return alert('Pilih file audio dulu.');
+  if (file.size > MAX_MB * 1024 * 1024) {
+    return alert('File ' + (file.size/1048576).toFixed(1) + ' MB, terlalu besar (maks ~' + MAX_MB + ' MB).\nKompres ke mp3 mono 32 kbps atau potong jadi beberapa bagian.');
+  }
+  localStorage.setItem('gem_key', $('apikey').value.trim());
+  localStorage.setItem('gem_model', $('model').value.trim());
+
+  $('btnProses').disabled = true;
+  $('transkrip').value = ''; $('rangkuman').value = '';
+  try {
+    $('status').textContent = '⏳ Membaca file audio...';
+    const b64 = await keBase64(file);
+
+    $('status').textContent = '⏳ Mengubah audio ke teks (bisa beberapa menit untuk rekaman panjang)...';
+    const promptTranskrip =
+      'Transkripkan audio ini secara lengkap dan akurat dalam bahasa Indonesia. ' +
+      'Pertahankan istilah, nama, dan kutipan berbahasa Arab dalam tulisan latin yang wajar. ' +
+      'Beri tanda baca dan paragraf yang rapi. Jangan meringkas, jangan menambah komentar. ' +
+      'Keluarkan hanya teks transkrip.';
+    const transkrip = await panggil([
+      { inline_data: { mime_type: tebakMime(file), data: b64 } },
+      { text: promptTranskrip }
+    ]);
+    $('transkrip').value = transkrip;
+
+    $('status').textContent = '⏳ Membuat rangkuman...';
+    const gaya = {
+      poin: 'Format: (1) Tema utama, (2) Poin-poin penting berupa daftar bernomor, (3) Dalil/ayat/hadits yang disebut (jika ada), (4) Pelajaran praktis yang bisa diamalkan.',
+      singkat: 'Format: ringkasan singkat 1-2 paragraf yang mencakup inti pembahasan.',
+      detail: 'Format: bagi per sub-tema dengan judul, jelaskan isi tiap sub-tema, lalu tutup dengan kesimpulan.'
+    }[$('gaya').value];
+    const rangkuman = await panggil([{ text:
+      'Berikut transkrip otomatis sebuah ceramah/kajian' + ($('judul').value ? ' berjudul "' + $('judul').value + '"' : '') + '. ' +
+      'Buat rangkuman dalam bahasa Indonesia. ' + gaya + ' ' +
+      'Tulis dengan teks polos: jangan pakai simbol markdown seperti tanda bintang atau pagar. Untuk daftar pakai angka atau tanda hubung. ' +
+      'Jika ada kata yang tampak salah akibat transkrip otomatis, perbaiki sesuai konteks. ' +
+      'Jangan menambahkan isi yang tidak ada di transkrip.\n\nTRANSKRIP:\n' + transkrip }]);
+    $('rangkuman').value = rangkuman.replace(/\*\*/g, '').replace(/^\s*\*\s+/gm, '- ');
+
+    tambahRiwayat(file);
+    $('status').textContent = '✅ Selesai. Periksa hasilnya, terutama istilah dan dalil.';
+  } catch (e) {
+    $('status').textContent = '❌ Gagal: ' + e.message;
+  }
+  $('btnProses').disabled = false;
+}
+
+async function cekModel() {
+  const key = $('apikey').value.trim();
+  if (!key) return alert('Isi API key dulu.');
+  $('status').textContent = '⏳ Mengambil daftar model...';
+  try {
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+      headers: { 'x-goog-api-key': key }
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + resp.status));
+    const daftar = (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', ''))
+      .filter(n => /flash|lite/i.test(n));
+    $('status').textContent = '✅ Model tersedia (ketik salah satu ke kolom Model):\n' + daftar.join('\n');
+  } catch (e) {
+    $('status').textContent = '❌ Gagal: ' + e.message;
+  }
+}
+
+function salin(id) {
+  perbaruiRiwayat();
+  navigator.clipboard.writeText($(id).value).then(() => alert('Tersalin!'), () => alert('Gagal menyalin'));
+}
+
+function namaFile(s) {
+  const j = ($('judul').value || 'kajian').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_');
+  return j + '_' + s + '_' + new Date().toISOString().slice(0, 10) + '.txt';
+}
+
+function simpan(teks, nama) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([teks], { type: 'text/plain' }));
+  a.download = nama; a.click();
+}
+
+function unduh(id) { perbaruiRiwayat(); simpan($(id).value, namaFile(id)); }
+
+function unduhSemua() {
+  perbaruiRiwayat();
+  simpan('JUDUL: ' + ($('judul').value || '-') + '\nTANGGAL: ' + new Date().toLocaleDateString('id-ID') +
+    '\n\n=== RANGKUMAN ===\n' + $('rangkuman').value + '\n\n=== TRANSKRIP ===\n' + $('transkrip').value,
+    namaFile('lengkap'));
+}
+
+renderRiwayat();
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }
+</script>
+</body>
+</html>
